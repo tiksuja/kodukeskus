@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kodu">
+<title>Kodu</title>
+<style>
+  :root { --fg: #f2efe9; --dim: #8f8a82; --line: #2a2826; --bg: #121110; --accent: #e8b36a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, "Helvetica Neue", sans-serif; -webkit-user-select: none; user-select: none;
+    overflow: hidden; }
+  body { padding: 4vh 4vw; display: flex; flex-direction: column; transition: opacity 2s; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .clock { font-size: 24vmin; font-weight: 200; line-height: 0.9; letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums; }
+  .clock .sec { font-size: 6vmin; color: var(--dim); margin-left: 1vmin; vertical-align: top; }
+  .date { font-size: 4.2vmin; color: var(--dim); margin-top: 1.5vh; }
+  .date b { color: var(--fg); font-weight: 400; }
+  .now { text-align: right; }
+  .now .icon { font-size: 13vmin; line-height: 1; }
+  .now .temp { font-size: 13vmin; font-weight: 200; line-height: 1; }
+  .now .desc { font-size: 3.6vmin; color: var(--dim); margin-top: 1vh; }
+  .now .extra { font-size: 2.8vmin; color: var(--dim); margin-top: 0.6vh; }
+  .hours { display: flex; justify-content: space-between; margin-top: auto; padding: 2.5vh 0;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .h { text-align: center; flex: 1; }
+  .h .t { font-size: 2.6vmin; color: var(--dim); }
+  .h .i { font-size: 5vmin; margin: 0.8vh 0; }
+  .h .v { font-size: 3.2vmin; }
+  .h .p { font-size: 2.2vmin; color: #7fa8d6; min-height: 2.6vmin; }
+  .days { display: flex; justify-content: space-between; padding-top: 2.5vh; }
+  .d { text-align: center; flex: 1; }
+  .d .n { font-size: 2.8vmin; color: var(--dim); }
+  .d .n.today { color: var(--accent); }
+  .d .i { font-size: 5.5vmin; margin: 0.6vh 0; }
+  .d .v { font-size: 3vmin; }
+  .d .v span { color: var(--dim); }
+  .status { position: fixed; right: 2vw; bottom: 1.2vh; font-size: 1.8vmin; color: #55514c; }
+  body.night { opacity: 0.35; }
+  body.night .hours, body.night .days { display: none; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div class="clock"><span id="hm">--:--</span><span class="sec" id="s">--</span></div>
+      <div class="date" id="date"></div>
+    </div>
+    <div class="now">
+      <div><span class="icon" id="nowIcon"></span> <span class="temp" id="nowTemp">--°</span></div>
+      <div class="desc" id="nowDesc">Laadin ilma…</div>
+      <div class="extra" id="nowExtra"></div>
+    </div>
+  </div>
+  <div class="hours" id="hours"></div>
+  <div class="days" id="days"></div>
+  <div class="status" id="status"></div>
+
+<script>
+// Tartu
+var LAT = 58.378, LON = 26.729;
+var NIGHT_FROM = 23, NIGHT_TO = 6; // tumedam ekraan 23:00–06:59
+
+var DAYS = ['pühapäev','esmaspäev','teisipäev','kolmapäev','neljapäev','reede','laupäev'];
+var DAYS_SHORT = ['P','E','T','K','N','R','L'];
+var MONTHS = ['jaanuar','veebruar','märts','aprill','mai','juuni','juuli','august','september','oktoober','november','detsember'];
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+// WMO ilmakoodid
+function wx(code, isDay) {
+  var night = isDay === 0;
+  if (code === 0) return [night ? '🌙' : '☀️', 'Selge'];
+  if (code === 1) return [night ? '🌙' : '🌤️', 'Peamiselt selge'];
+  if (code === 2) return ['⛅', 'Vahelduv pilvisus'];
+  if (code === 3) return ['☁️', 'Pilves'];
+  if (code === 45 || code === 48) return ['🌫️', 'Udu'];
+  if (code >= 51 && code <= 57) return [night ? '🌧️' : '🌦️', 'Uduvihm'];
+  if (code === 61 || code === 80) return [night ? '🌧️' : '🌦️', 'Nõrk vihm'];
+  if (code === 63 || code === 81) return ['🌧️', 'Vihm'];
+  if (code === 65 || code === 82) return ['🌧️', 'Tugev vihm'];
+  if (code === 66 || code === 67) return ['🌧️', 'Jäävihm'];
+  if (code === 71 || code === 85) return ['🌨️', 'Nõrk lumi'];
+  if (code === 73) return ['🌨️', 'Lumesadu'];
+  if (code === 75 || code === 86) return ['❄️', 'Tugev lumesadu'];
+  if (code === 77) return ['🌨️', 'Lumeterad'];
+  if (code >= 95) return ['⛈️', 'Äike'];
+  return ['·', ''];
+}
+
+function tick() {
+  var d = new Date();
+  document.getElementById('hm').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  document.getElementById('s').textContent = pad(d.getSeconds());
+  document.getElementById('date').innerHTML =
+    '<b>' + DAYS[d.getDay()] + '</b>, ' + d.getDate() + '. ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  var h = d.getHours();
+  var night = NIGHT_FROM > NIGHT_TO ? (h >= NIGHT_FROM || h < NIGHT_TO) : (h >= NIGHT_FROM && h < NIGHT_TO);
+  document.body.className = night ? 'night' : '';
+}
+
+function hhmm(iso) { return iso.slice(11, 16); }
+
+function render(data) {
+  var c = data.current;
+  var w = wx(c.weather_code, c.is_day);
+  document.getElementById('nowIcon').textContent = w[0];
+  document.getElementById('nowTemp').textContent = Math.round(c.temperature_2m) + '°';
+  document.getElementById('nowDesc').textContent = w[1] + ' · tundub ' + Math.round(c.apparent_temperature) + '°';
+  document.getElementById('nowExtra').textContent =
+    'Tuul ' + Math.round(c.wind_speed_10m) + ' m/s · ↑ ' + hhmm(data.daily.sunrise[0]) + '  ↓ ' + hhmm(data.daily.sunset[0]);
+
+  // järgmised 8 tundi
+  var H = data.hourly, nowIso = c.time.slice(0, 13), start = 0;
+  for (var i = 0; i < H.time.length; i++) { if (H.time[i].slice(0, 13) >= nowIso) { start = i + 1; break; } }
+  var html = '';
+  for (var j = start; j < start + 8 && j < H.time.length; j++) {
+    var hw = wx(H.weather_code[j], H.is_day[j]);
+    var p = H.precipitation_probability[j];
+    html += '<div class="h"><div class="t">' + H.time[j].slice(11, 13) + '</div><div class="i">' + hw[0] +
+      '</div><div class="v">' + Math.round(H.temperature_2m[j]) + '°</div><div class="p">' + (p >= 20 ? p + '%' : '') + '</div></div>';
+  }
+  document.getElementById('hours').innerHTML = html;
+
+  // 6 päeva
+  var D = data.daily; html = '';
+  for (var k = 0; k < D.time.length; k++) {
+    var dd = new Date(D.time[k] + 'T12:00:00');
+    var dw = wx(D.weather_code[k], 1);
+    html += '<div class="d"><div class="n' + (k === 0 ? ' today' : '') + '">' + (k === 0 ? 'Täna' : DAYS_SHORT[dd.getDay()] + ' ' + dd.getDate() + '.') +
+      '</div><div class="i">' + dw[0] + '</div><div class="v">' + Math.round(D.temperature_2m_max[k]) +
+      '° <span>' + Math.round(D.temperature_2m_min[k]) + '°</span></div></div>';
+  }
+  document.getElementById('days').innerHTML = html;
+  var t = new Date();
+  document.getElementById('status').textContent = 'Tartu · ilm uuendatud ' + pad(t.getHours()) + ':' + pad(t.getMinutes());
+}
+
+function loadWeather() {
+  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON +
+    '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day' +
+    '&hourly=temperature_2m,weather_code,precipitation_probability,is_day' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset' +
+    '&wind_speed_unit=ms&timezone=Europe%2FTallinn&forecast_days=6';
+  var x = new XMLHttpRequest();
+  x.open('GET', url);
+  x.timeout = 20000;
+  x.onload = function () {
+    try { render(JSON.parse(x.responseText)); }
+    catch (e) { document.getElementById('status').textContent = 'Ilma ei saanud lugeda'; }
+  };
+  x.onerror = x.ontimeout = function () {
+    document.getElementById('status').textContent = 'Internet puudub, proovin uuesti';
+  };
+  x.send();
+}
+
+tick();
+setInterval(tick, 1000);
+loadWeather();
+setInterval(loadWeather, 15 * 60 * 1000);
+// värske leht iga 6 tunni järel
+setTimeout(function () { location.reload(); }, 6 * 60 * 60 * 1000);
+</script>
+</body>
+</html>
